@@ -1,0 +1,262 @@
+<!DOCTYPE html>
+<html lang="ko">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>제트 엔진 열효율 시뮬레이터</title>
+<style>
+  :root { --bg:#0f1419; --panel:#182029; --line:#2a3542; --text:#e6edf3; --sub:#8b98a5; --accent:#4fa3ff; --warn:#ff5c5c; --ok:#3ecf8e; }
+  * { box-sizing:border-box; }
+  body { margin:0; background:var(--bg); color:var(--text); font-family:-apple-system,"Segoe UI","Malgun Gothic","Noto Sans KR",sans-serif; line-height:1.55; }
+  header { padding:22px 20px 8px; max-width:1100px; margin:0 auto; }
+  h1 { font-size:22px; margin:0 0 4px; }
+  header p { margin:0; color:var(--sub); font-size:14px; }
+  main { max-width:1100px; margin:0 auto; padding:12px 20px 40px; display:grid; grid-template-columns:320px 1fr; gap:16px; }
+  @media (max-width:820px) { main { grid-template-columns:1fr; } }
+  .card { background:var(--panel); border:1px solid var(--line); border-radius:10px; padding:16px; }
+  .card h2 { font-size:15px; margin:0 0 12px; color:var(--sub); font-weight:600; }
+  label { display:block; font-size:14px; margin-top:14px; }
+  label:first-of-type { margin-top:0; }
+  .val { float:right; font-variant-numeric:tabular-nums; color:var(--accent); }
+  input[type=range] { width:100%; margin-top:6px; accent-color:var(--accent); }
+  .presets { display:flex; gap:6px; flex-wrap:wrap; margin-top:8px; }
+  button { background:#22303d; color:var(--text); border:1px solid var(--line); border-radius:6px; padding:5px 9px; font-size:13px; cursor:pointer; }
+  button:hover { border-color:var(--accent); }
+  .chk { display:flex; align-items:center; gap:8px; margin-top:14px; font-size:14px; }
+  .right { display:grid; gap:16px; }
+  svg { width:100%; height:auto; display:block; }
+  .stats { display:grid; grid-template-columns:repeat(3,1fr); gap:10px; }
+  @media (max-width:520px) { .stats { grid-template-columns:1fr; } }
+  .stat { background:#121a22; border:1px solid var(--line); border-radius:8px; padding:10px 12px; }
+  .stat .k { font-size:12px; color:var(--sub); }
+  .stat .v { font-size:24px; font-weight:700; font-variant-numeric:tabular-nums; }
+  .stat .s { font-size:12px; color:var(--sub); }
+  .warnbox { margin-top:10px; padding:9px 12px; border-radius:8px; font-size:14px; }
+  .warnbox.ok { background:rgba(62,207,142,.12); color:var(--ok); }
+  .warnbox.bad { background:rgba(255,92,92,.14); color:var(--warn); }
+  canvas { width:100%; height:260px; display:block; }
+  .assume { font-size:13px; color:var(--sub); }
+  .assume li { margin:3px 0; }
+  .formula { font-family:"Cambria Math",Georgia,serif; font-size:15px; color:var(--text); }
+  footer { max-width:1100px; margin:0 auto; padding:0 20px 30px; color:var(--sub); font-size:12px; }
+</style>
+</head>
+<body>
+<header>
+  <h1>제트 엔진 열효율 시뮬레이터</h1>
+  <p>터빈 입구 온도를 올리면 효율은 좋아지지만, 터빈 날개가 버틸 수 있을까?</p>
+</header>
+
+<main>
+  <section class="card">
+    <h2>조건 설정</h2>
+
+    <label>터빈 입구 가스 온도 <span class="val" id="tgVal"></span>
+      <input type="range" id="tg" min="600" max="2300" step="1" value="1500">
+    </label>
+    <div class="presets">
+      <button data-k="600">600 K</button>
+      <button data-k="1200">1200 K</button>
+      <button data-k="1500">1500 K</button>
+      <button data-k="1800">1800 K</button>
+    </div>
+
+    <label>바깥 공기 온도 <span class="val" id="taVal"></span>
+      <input type="range" id="ta" min="200" max="320" step="1" value="300">
+    </label>
+    <div class="presets">
+      <button data-a="300">지상 (27 °C)</button>
+      <button data-a="225">순항 고도 (−48 °C)</button>
+    </div>
+
+    <label>냉각 공기 비율 <span class="val" id="cVal"></span>
+      <input type="range" id="c" min="0" max="20" step="0.5" value="0">
+    </label>
+    <div class="presets"><button id="auto">날개가 버틸 만큼만 냉각</button></div>
+
+    <div class="chk"><input type="checkbox" id="tbc"><label for="tbc" style="margin:0">열 차폐 코팅 사용 (허용 온도 +100 K)</label></div>
+  </section>
+
+  <div class="right">
+    <section class="card">
+      <h2>엔진 단면</h2>
+      <svg id="engine" viewBox="0 0 760 230"></svg>
+    </section>
+
+    <section class="card">
+      <h2>결과</h2>
+      <div class="stats">
+        <div class="stat"><div class="k">카르노 효율 (이론 최대)</div><div class="v" id="etaC"></div><div class="s">1 − T저온 / T고온</div></div>
+        <div class="stat"><div class="k">냉각 손실을 뺀 효율 (모델)</div><div class="v" id="etaE"></div><div class="s">냉각 공기는 일을 덜 한다고 가정</div></div>
+        <div class="stat"><div class="k">터빈 날개 금속 온도</div><div class="v" id="tb"></div><div class="s" id="lim"></div></div>
+      </div>
+      <div class="warnbox" id="warn"></div>
+    </section>
+
+    <section class="card">
+      <h2>터빈 입구 온도에 따른 효율</h2>
+      <canvas id="chart"></canvas>
+      <p class="assume" style="margin:8px 0 0">파란 선: 카르노 효율 · 초록 선: 날개가 버틸 만큼만 냉각했을 때의 효율 (모델) · 점: 현재 조건</p>
+    </section>
+
+    <section class="card">
+      <h2>계산식과 모델 가정</h2>
+      <p class="formula">η = 1 − T<sub>저온</sub> / T<sub>고온</sub> &nbsp;(온도는 켈빈)</p>
+      <ul class="assume">
+        <li>카르노 효율은 실제로 얻을 수 있는 값이 아니라 이론상 최대 효율이다. 실제 엔진 효율은 이보다 훨씬 낮다.</li>
+        <li>아래 값은 원리를 보이기 위해 정한 단순화 가정이며, 실제 엔진의 측정값이 아니다.</li>
+        <li>터빈 날개 재료의 허용 온도: 1100 °C (1373 K), 열 차폐 코팅 사용 시 +100 K</li>
+        <li>냉각 공기 온도: 600 °C (압축기를 지나 데워진 공기)</li>
+        <li>날개 온도 = 가스 온도 − (가스 온도 − 냉각 공기 온도) × 냉각 효과, 냉각 효과 = 냉각 공기 비율 × 5 (최대 0.7)</li>
+        <li>냉각 손실을 뺀 효율 = 카르노 효율 × (1 − 냉각 공기 비율 × 0.5)</li>
+      </ul>
+    </section>
+  </div>
+</main>
+<footer>역학과 에너지 탐구 · 20910 신동석</footer>
+
+<script>
+const $ = id => document.getElementById(id);
+const LIMIT = 1373, T_COOL = 873;
+
+function eff(c) { return Math.min(0.7, c * 5); }
+function bladeT(tg, c) { return tg - (tg - T_COOL) * eff(c); }
+function etaC(tg, ta) { return Math.max(0, 1 - ta / tg); }
+function etaE(tg, ta, c) { return etaC(tg, ta) * (1 - c * 0.5); }
+function limit() { return LIMIT + ($('tbc').checked ? 100 : 0); }
+function minCool(tg) {
+  const L = limit();
+  if (tg <= L) return 0;
+  const need = (tg - L) / (tg - T_COOL);
+  return need > 0.7 ? null : need / 5;
+}
+const toC = k => Math.round(k - 273);
+const pct = x => (x * 100).toFixed(1) + '%';
+
+function tempColor(k) {
+  const t = Math.max(0, Math.min(1, (k - 250) / 2050));
+  const stops = [[60,130,255],[80,210,200],[255,210,60],[255,120,40],[255,50,50]];
+  const p = t * (stops.length - 1), i = Math.min(stops.length - 2, Math.floor(p)), f = p - i;
+  const a = stops[i], b = stops[i + 1];
+  return `rgb(${a.map((v, j) => Math.round(v + (b[j] - v) * f)).join(',')})`;
+}
+
+// ---------- engine drawing ----------
+const svg = $('engine');
+const NS = 'http://www.w3.org/2000/svg';
+function el(tag, attrs, parent = svg) {
+  const e = document.createElementNS(NS, tag);
+  for (const k in attrs) e.setAttribute(k, attrs[k]);
+  parent.appendChild(e); return e;
+}
+el('path', { d: 'M20 40 L150 40 L260 70 L330 70 L380 60 L470 60 L560 75 L740 90 L740 140 L560 155 L470 170 L380 170 L330 160 L260 160 L150 190 L20 190 Z', fill: '#121a22', stroke: '#3a4756', 'stroke-width': 2 });
+el('rect', { x: 20, y: 110, width: 720, height: 10, fill: '#3a4756' });
+const zones = [
+  { x: 40, w: 100, name: '흡입' }, { x: 150, w: 170, name: '압축기' },
+  { x: 330, w: 140, name: '연소실' }, { x: 470, w: 90, name: '터빈' }, { x: 560, w: 180, name: '배기 노즐' }
+];
+const zoneRects = zones.map(z => {
+  const r = el('rect', { x: z.x, y: 76, width: z.w, height: 78, rx: 4, fill: '#223', opacity: 0.55 });
+  el('text', { x: z.x + z.w / 2, y: 215, fill: '#8b98a5', 'font-size': 13, 'text-anchor': 'middle' }).textContent = z.name;
+  return r;
+});
+for (let i = 0; i < 6; i++) el('line', { x1: 165 + i * 26, y1: 78, x2: 175 + i * 26, y2: 152, stroke: '#5a6b7c', 'stroke-width': 3 });
+const blades = [];
+for (let i = 0; i < 3; i++) blades.push(el('rect', { x: 488 + i * 22, y: 72, width: 9, height: 86, rx: 3, fill: '#888' }));
+const flame = el('ellipse', { cx: 400, cy: 115, rx: 45, ry: 22, fill: 'orange', opacity: 0.6 });
+const bladeLabel = el('text', { x: 515, y: 62, fill: '#e6edf3', 'font-size': 12, 'text-anchor': 'middle' });
+const coolDots = [];
+const particles = [];
+for (let i = 0; i < 60; i++) particles.push({ x: Math.random() * 720 + 20, y: 85 + Math.random() * 60, el: el('circle', { r: 2.4, fill: '#4fa3ff' }) });
+
+function gasTempAt(x, tg, ta) {
+  if (x < 150) return ta;
+  if (x < 330) return ta + (x - 150) / 180 * (T_COOL - ta);
+  if (x < 470) return T_COOL + Math.min(1, (x - 330) / 70) * (tg - T_COOL);
+  if (x < 560) return tg - (x - 470) / 90 * (tg - T_COOL) * 0.45;
+  return tg - (tg - T_COOL) * 0.45 - (x - 560) / 180 * 150;
+}
+
+// ---------- chart ----------
+const cv = $('chart'), ctx = cv.getContext('2d');
+function drawChart(tg, ta, c) {
+  const dpr = window.devicePixelRatio || 1, W = cv.clientWidth, H = cv.clientHeight;
+  cv.width = W * dpr; cv.height = H * dpr; ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+  ctx.clearRect(0, 0, W, H);
+  const L = 46, R = 14, T = 12, B = 34, x0 = 600, x1 = 2300;
+  const X = k => L + (k - x0) / (x1 - x0) * (W - L - R);
+  const Y = e => T + (1 - e) * (H - T - B);
+  ctx.strokeStyle = '#2a3542'; ctx.fillStyle = '#8b98a5'; ctx.font = '12px sans-serif'; ctx.lineWidth = 1;
+  for (let e = 0; e <= 1.001; e += 0.2) { ctx.beginPath(); ctx.moveTo(L, Y(e)); ctx.lineTo(W - R, Y(e)); ctx.stroke(); ctx.fillText(Math.round(e * 100) + '%', 8, Y(e) + 4); }
+  for (let k = 600; k <= 2300; k += 300) { ctx.fillText(k + ' K', X(k) - 16, H - 12); }
+  // material limit
+  const lim = limit();
+  ctx.strokeStyle = '#ff5c5c'; ctx.setLineDash([5, 4]); ctx.beginPath(); ctx.moveTo(X(lim), T); ctx.lineTo(X(lim), H - B); ctx.stroke(); ctx.setLineDash([]);
+  ctx.fillStyle = '#ff5c5c'; ctx.fillText('날개 허용 온도', X(lim) + 4, T + 12);
+  // carnot
+  ctx.strokeStyle = '#4fa3ff'; ctx.lineWidth = 2; ctx.beginPath();
+  for (let k = x0; k <= x1; k += 10) { const p = [X(k), Y(etaC(k, ta))]; k === x0 ? ctx.moveTo(...p) : ctx.lineTo(...p); }
+  ctx.stroke();
+  // with cooling
+  ctx.strokeStyle = '#3ecf8e'; ctx.beginPath(); let started = false;
+  for (let k = x0; k <= x1; k += 10) {
+    const m = minCool(k); if (m === null) break;
+    const p = [X(k), Y(etaE(k, ta, m))]; started ? ctx.lineTo(...p) : (ctx.moveTo(...p), started = true);
+  }
+  ctx.stroke();
+  // point
+  ctx.fillStyle = '#fff'; ctx.beginPath(); ctx.arc(X(tg), Y(etaE(tg, ta, c)), 5, 0, 7); ctx.fill();
+}
+
+// ---------- update ----------
+function update() {
+  const tg = +$('tg').value, ta = +$('ta').value, c = +$('c').value / 100;
+  $('tgVal').textContent = `${tg} K (${toC(tg)} °C)`;
+  $('taVal').textContent = `${ta} K (${toC(ta)} °C)`;
+  $('cVal').textContent = `${(c * 100).toFixed(1)}%`;
+  const tb = bladeT(tg, c), lim = limit();
+  $('etaC').textContent = pct(etaC(tg, ta));
+  $('etaE').textContent = pct(etaE(tg, ta, c));
+  $('tb').textContent = `${toC(tb)} °C`;
+  $('tb').style.color = tb > lim ? 'var(--warn)' : 'var(--ok)';
+  $('lim').textContent = `허용 온도 ${toC(lim)} °C`;
+  const w = $('warn');
+  if (tb > lim) {
+    const m = minCool(tg);
+    w.className = 'warnbox bad';
+    w.textContent = m === null
+      ? '날개가 허용 온도를 넘었고, 냉각을 최대로 해도 버틸 수 없는 온도입니다.'
+      : `날개가 허용 온도를 ${Math.round(tb - lim)} K 넘었습니다. 냉각 공기를 ${(m * 100).toFixed(1)}% 이상 쓰면 버틸 수 있습니다.`;
+  } else {
+    w.className = 'warnbox ok';
+    w.textContent = '터빈 날개가 허용 온도 안에서 작동하고 있습니다.';
+  }
+  zoneRects.forEach((r, i) => r.setAttribute('fill', tempColor(gasTempAt(zones[i].x + zones[i].w / 2, tg, ta))));
+  blades.forEach(b => b.setAttribute('fill', tb > lim ? '#ff3b3b' : tempColor(tb)));
+  bladeLabel.textContent = `날개 ${toC(tb)} °C`;
+  flame.setAttribute('rx', 25 + (tg - 600) / 1700 * 40);
+  flame.setAttribute('fill', tempColor(tg));
+  drawChart(tg, ta, c);
+}
+
+function animate() {
+  const tg = +$('tg').value, ta = +$('ta').value;
+  for (const p of particles) {
+    const speed = p.x < 330 ? 1.6 : 1.6 + (tg / 600);
+    p.x += speed;
+    if (p.x > 740) { p.x = 20; p.y = 85 + Math.random() * 60; }
+    p.el.setAttribute('cx', p.x); p.el.setAttribute('cy', p.y);
+    p.el.setAttribute('fill', tempColor(gasTempAt(p.x, tg, ta)));
+  }
+  requestAnimationFrame(animate);
+}
+
+['tg', 'ta', 'c', 'tbc'].forEach(id => $(id).addEventListener('input', update));
+document.querySelectorAll('[data-k]').forEach(b => b.onclick = () => { $('tg').value = b.dataset.k; update(); });
+document.querySelectorAll('[data-a]').forEach(b => b.onclick = () => { $('ta').value = b.dataset.a; update(); });
+$('auto').onclick = () => { const m = minCool(+$('tg').value); $('c').value = m === null ? 20 : Math.ceil(m * 200) / 2; update(); };
+window.addEventListener('resize', update);
+update(); animate();
+</script>
+</body>
+</html>
